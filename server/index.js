@@ -146,6 +146,12 @@ function withColors(tl) {
   return { ...tl, projects: tl.projects.map((p) => ({ ...p, colorIndex: colors.get(p.name) })) };
 }
 
+// PCs ligados a este ClawdDesk (pareados pelo código) e quais estão conectados agora
+function pcsView() {
+  const online = new Map(hub.view().map((s) => [s.id, s]));
+  return approvals.devicesView().map((d) => ({ ...d, online: !!(online.get(d.id) || {}).online, host: (online.get(d.id) || {}).host || null }));
+}
+
 function snapshot() {
   const withColor = (x) => (x.origin ? { ...x, colorIndex: colors.get(x.project) } : x);
   const sessions = [...store.list(), ...hub.sessions().map(withColor), ...web.view().map(withColor)].sort(byPriority);
@@ -163,7 +169,14 @@ function snapshot() {
     approvals: { ...ap, open: [...ap.open, ...hub.approvalsView()] },
     timeline: withColors(mergedTimeline()),
     fx: fx.view(),
-    remote: { machine: cfg.MACHINE_NAME, web: web.info(), satellites: hub.view(), link: link.view() },
+    remote: {
+      machine: cfg.MACHINE_NAME,
+      web: web.info(),
+      satellites: hub.view(),
+      link: link.view(),
+      // no servidor: os PCs ligados, mesmo os que estão com o ClawdDesk fechado agora
+      ...(cfg.SERVER && { pcs: pcsView().map((d) => ({ id: d.id, host: d.host || String(d.label || '').replace(/^PC:\s*/, '') || 'PC', online: d.online })) }),
+    },
   };
   return sim.apply(base);
 }
@@ -266,8 +279,7 @@ app.post('/api/link-code', requireLogin, (req, res) => {
   res.json({ ...r, url: publicUrl(req) });
 });
 app.get('/api/devices', requireLogin, (req, res) => {
-  const online = new Map(hub.view().map((s) => [s.id, s]));
-  res.json(approvals.devicesView().map((d) => ({ ...d, online: !!(online.get(d.id) || {}).online, host: (online.get(d.id) || {}).host || null })));
+  res.json(pcsView());
 });
 app.post('/api/devices/remove', requireLogin, express.json({ limit: '2kb' }), (req, res) => {
   const id = String((req.body && req.body.id) || '');

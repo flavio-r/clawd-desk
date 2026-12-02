@@ -83,6 +83,12 @@ let paired = false;
 // login (ClawdDesk online ou login ligado no PC) e modo de execução: 'local' ou 'server'
 let access = { login: false, user: null, mode: local.get('cd.mode') || 'local' };
 const serverMode = () => (snap && snap.mode ? snap.mode : access.mode) === 'server';
+// PCs ligados ao servidor: todos os pareados (pcs) e quais estão com o ClawdDesk aberto agora
+function serverPcs(s) {
+  const r = (s && s.remote) || {};
+  const all = r.pcs || (r.satellites || []).map((x) => ({ host: x.host, online: x.online }));
+  return { all, on: all.filter((x) => x.online), off: all.filter((x) => !x.online) };
+}
 function goLogin() {
   if (!/\/login$/.test(location.pathname)) location.replace('/login');
 }
@@ -749,9 +755,17 @@ function renderCore(state, mood, p, s, t) {
     meta = w[1].resetsAt ? `reinicia em ${fmtDuration(w[1].resetsAt - t)}` : '';
   } else if (state === 'idle') {
     if (!p && s && serverMode() && !(s.sim && s.sim.active)) {
-      const pcs = (s.remote && s.remote.satellites) || [];
-      detail = pcs.length ? 'Aguardando o Claude Code' : 'Nenhum PC ligado';
-      meta = pcs.length ? `${pcs.length} ${pcs.length === 1 ? 'PC ligado' : 'PCs ligados'}` : 'ligue um em 👤 → Conectar um PC';
+      const { all, on, off } = serverPcs(s);
+      if (!all.length) {
+        detail = 'Nenhum PC ligado';
+        meta = 'ligue um em 👤 → Conectar um PC';
+      } else if (!on.length) {
+        detail = off.length === 1 ? 'PC desconectado' : 'PCs desconectados';
+        meta = off.length === 1 ? `abra o ClawdDesk em ${off[0].host}` : 'abra o ClawdDesk nos PCs';
+      } else {
+        detail = 'Aguardando o Claude Code';
+        meta = `${on.length} ${on.length === 1 ? 'PC conectado' : 'PCs conectados'}`;
+      }
     } else if (!p && s && !s.hooks.count && !(s.sim && s.sim.active)) {
       detail = 'Aguardando o Claude Code';
       meta = 'no PC: npm run setup-hooks';
@@ -1024,7 +1038,7 @@ function renderLimits(u, t) {
   else if (w.extrapolated) note = '≈ ESTIMADO';
   else if (w.updatedAt) note = `OFICIAL · ${fmtDuration(Date.now() - w.updatedAt)}`;
   setText($('limits-note'), note);
-  renderLimitsHint(src !== 'estimativa' ? null : serverMode() ? (u.oauth === 'servidor' ? 'servidor' : 'servidor-est') : u.oauth);
+  renderLimitsHint(src !== 'estimativa' ? null : serverMode() ? (u.oauth === 'servidor' ? serverLimitsHint() : 'servidor-est') : u.oauth);
 }
 
 // Quando os limites vêm só dos logs deste computador, diz por quê e como ver a conta toda.
@@ -1035,9 +1049,16 @@ const LIMITS_HINTS = {
   disabled: 'Só o uso deste PC: a consulta à conta está desligada (CLAWDDESK_OAUTH=0).',
   limitado: 'Só o uso deste PC por enquanto: a API de uso pediu uma pausa.',
   erro: 'Só o uso deste PC por enquanto: sem resposta da API de uso.',
-  servidor: 'Os limites chegam dos PCs ligados a este ClawdDesk. Nenhum PC enviou ainda: ligue um em 👤 → Conectar um PC.',
+  servidor: 'Os limites chegam dos PCs ligados a este ClawdDesk. Nenhum PC ligado ainda: ligue um em 👤 → Conectar um PC.',
+  'servidor-off': 'Os limites chegam dos PCs ligados a este ClawdDesk, e nenhum está conectado agora. Abra o ClawdDesk num deles (<code>npm start</code>).',
+  'servidor-wait': 'Os limites chegam dos PCs conectados. Aguardando a primeira leitura deles.',
   'servidor-est': 'Estimativa com o uso dos PCs ligados: nenhum deles mandou ainda a leitura oficial da conta.',
 };
+function serverLimitsHint() {
+  const { all, on } = serverPcs(snap);
+  return !all.length ? 'servidor' : !on.length ? 'servidor-off' : 'servidor-wait';
+}
+
 function renderLimitsHint(status) {
   const el = $('limits-hint');
   const html = status ? LIMITS_HINTS[status] || (String(status).startsWith('http-') ? LIMITS_HINTS.erro : '') : '';
@@ -1166,17 +1187,26 @@ function renderSessions(s, p, t) {
   if (wait) parts.push(`${wait} AGUARDANDO`);
   setText($('sessions-count'), n ? parts.join(' · ') : '');
 
-  const sig = sessions.map((x) => x.id).join('|') || '-empty';
+  let empty = '';
+  if (!n && serverMode()) {
+    const { all, on, off } = serverPcs(s);
+    empty = !all.length
+      ? 'Nenhum PC ligado ainda — toque em 👤 → Conectar um PC.'
+      : on.length
+        ? 'Nenhuma sessão do Claude Code aberta nos PCs conectados.'
+        : off.length === 1
+          ? `O ClawdDesk do PC ${off[0].host} está fechado. Rode "npm start" nele para as sessões aparecerem aqui.`
+          : `Os ${off.length} PCs ligados estão com o ClawdDesk fechado. Rode "npm start" neles para as sessões aparecerem aqui.`;
+  } else if (!n) empty = s && !s.hooks.count ? 'Nenhuma sessão ainda — rode "npm run setup-hooks" no PC.' : 'Nenhuma sessão do Claude Code aberta.';
+  // o texto de "nenhuma sessão" entra na assinatura: muda quando um PC conecta ou desconecta
+  const sig = sessions.map((x) => x.id).join('|') || `-empty:${empty}`;
   if (list.dataset.sig !== sig) {
     list.dataset.sig = sig;
     list.textContent = '';
     if (!n) {
       const e = document.createElement('div');
       e.className = 'session-empty';
-      if (serverMode()) {
-        const pcs = (s && s.remote && s.remote.satellites) || [];
-        e.textContent = pcs.length ? 'Nenhuma sessão do Claude Code aberta nos PCs ligados.' : 'Nenhum PC ligado ainda — toque em 👤 → Conectar um PC.';
-      } else e.textContent = s && !s.hooks.count ? 'Nenhuma sessão ainda — rode "npm run setup-hooks" no PC.' : 'Nenhuma sessão do Claude Code aberta.';
+      e.textContent = empty;
       list.appendChild(e);
       return;
     }
@@ -1263,11 +1293,13 @@ function renderSources(s) {
     const hub = String(r.link.hub || 'principal').toUpperCase();
     items.push(r.link.linked ? { t: `🛰 ENVIANDO P/ ${hub}`, k: 'pc' } : { t: `🛰 ${hub}: SEM CONEXÃO`, k: 'warn' });
   }
-  for (const sat of r.satellites || []) {
+  const sats = new Map((r.satellites || []).map((x) => [x.id, x]));
+  const pcs = server && r.pcs ? r.pcs.map((p) => ({ ...p, sessions: (sats.get(p.id) || {}).sessions || 0 })) : r.satellites || [];
+  for (const sat of pcs) {
     const host = String(sat.host || 'PC').toUpperCase();
     items.push(sat.online ? { t: `🖥 ${host} ${sat.sessions}`, k: 'pc' } : { t: `🖥 ${host}: DESLIGADO`, k: 'off' });
   }
-  if (!r.link && !(r.satellites || []).length) items.push(server ? { t: '🖥 NENHUM PC LIGADO', k: 'warn' } : { t: '🖥 OUTROS PCS: NENHUM', k: 'off' });
+  if (!r.link && !pcs.length) items.push(server ? { t: '🖥 NENHUM PC LIGADO', k: 'warn' } : { t: '🖥 OUTROS PCS: NENHUM', k: 'off' });
   const w = r.web || {};
   if (server) {
     /* sessões da web e do Controle Remoto só são lidas no próprio PC */
@@ -1392,18 +1424,20 @@ $('full').addEventListener('click', () => {
     fetch('/api/info')
       .then((r) => r.json())
       .then((info) => {
-        if (!info.lan || !info.lan[0]) return;
-        $('qr').innerHTML = info.qrSvg || '';
-        setText($('qr-url'), info.lan[0].url);
-        $('qr-box').hidden = false;
-      })
-      .catch(() => {});
-    fetch('/api/pair/code')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (!j || !j.code) return;
-        setText($('pc-code'), j.code);
-        $('pc-code-box').hidden = false;
+        if (info.lan && info.lan[0]) {
+          $('qr').innerHTML = info.qrSvg || '';
+          setText($('qr-url'), info.lan[0].url);
+          $('qr-box').hidden = false;
+        }
+        // com login não há código de pareamento (o celular entra com usuário e senha)
+        if (info.login) return null;
+        return fetch('/api/pair/code')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((j) => {
+            if (!j || !j.code) return;
+            setText($('pc-code'), j.code);
+            $('pc-code-box').hidden = false;
+          });
       })
       .catch(() => {});
   }
