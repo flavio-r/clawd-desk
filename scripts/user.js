@@ -10,7 +10,7 @@
 // usuário (e desliga se todos forem removidos), valendo a partir do próximo início.
 // Para scripts: CLAWDDESK_PASSWORD="..." npm run user -- add NOME (não pergunta nada).
 import * as cfg from '../server/config.js';
-import { readUsers, writeUsers, hashPassword, validName, MIN_PASSWORD, USERS_FILE } from '../server/auth.js';
+import { readUsers, writeUsers, hashPassword, validName, MIN_PASSWORD, USERS_FILE, readRunning } from '../server/auth.js';
 
 const c = { b: (s) => `\x1b[1m${s}\x1b[0m`, d: (s) => `\x1b[2m${s}\x1b[0m`, g: (s) => `\x1b[32m${s}\x1b[0m`, r: (s) => `\x1b[31m${s}\x1b[0m`, y: (s) => `\x1b[33m${s}\x1b[0m` };
 const [cmd, rawName] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
@@ -78,26 +78,35 @@ async function newPassword() {
   fail('Senha não definida.');
 }
 
-// o ClawdDesk deste computador está rodando? e com o login ligado?
-async function runningLogin() {
+// O ClawdDesk que usa esta pasta de dados está rodando? Ele anota PID e porta em data/instance.json;
+// a resposta de /api/me precisa trazer o mesmo PID (senão é outro ClawdDesk, de outra pasta).
+async function runningInstance() {
+  const inst = readRunning();
+  if (!inst) return null;
+  const host = !inst.host || inst.host === '0.0.0.0' || inst.host === '::' ? '127.0.0.1' : inst.host;
   try {
-    const r = await fetch(`http://127.0.0.1:${cfg.PORT}/api/me`, { signal: AbortSignal.timeout(1500) });
-    return r.ok ? !!(await r.json()).login : null;
+    const r = await fetch(`http://${host.includes(':') ? `[${host}]` : host}:${inst.port}/api/me`, { signal: AbortSignal.timeout(1500) });
+    const j = r.ok ? await r.json() : null;
+    return j && j.pid === inst.pid ? { port: inst.port, login: !!j.login, server: j.mode === 'server' } : null;
   } catch {
     return null;
   }
 }
 
 async function afterChange(users) {
-  const running = await runningLogin();
-  if (cfg.SERVER || running === true) {
-    if (users.length) console.log(c.d('  Já vale: o ClawdDesk relê os usuários sozinho.\n'));
-    else console.log(c.y('  Sem usuários, o modo servidor não inicia da próxima vez. Crie outro com: npm run user -- add NOME\n'));
-    return;
+  const inst = await runningInstance();
+  const server = cfg.SERVER || !!inst?.server;
+  const where = inst ? `o ClawdDesk da porta ${inst.port}` : 'o ClawdDesk';
+  const restart = inst && inst.port === 3456 && !process.env.CLAWDDESK_DATA_DIR ? `: ${c.b('npm run restart')}` : '.';
+  if (!users.length) {
+    if (server) return console.log(c.y('  Sem usuários, ninguém consegue entrar e o modo servidor não inicia da próxima vez. Crie outro com: npm run user -- add NOME\n'));
+    if (inst?.login) return console.log(`  ${c.y('→')} Sem usuários, ninguém consegue entrar. Reinicie ${where} para desligar o login${restart}\n`);
+    return console.log(c.d('  Sem usuários, o login fica desligado: a tela abre direto na rede Wi-Fi, como antes.\n'));
   }
-  if (users.length && running === false) console.log(`  ${c.y('→')} Reinicie o ClawdDesk para ligar o login: ${c.b('npm run restart')}\n`);
-  else if (users.length) console.log(c.d(`  O login liga no próximo início (npm start). A tela vai pedir usuário e senha.\n`));
-  else console.log(c.d('  Sem usuários, o login desliga no próximo início (no modo local).\n'));
+  if (inst?.login) return console.log(c.d(`  Já vale: ${where} relê os usuários sozinho.\n`));
+  if (inst) return console.log(`  ${c.y('→')} Reinicie ${where} para ligar o login${restart}\n`);
+  if (server || cmd === 'passwd') return console.log(c.d('  Vale assim que o ClawdDesk iniciar.\n'));
+  console.log(c.d('  O login liga no próximo início (npm start). A tela vai pedir usuário e senha.\n'));
 }
 
 async function main() {

@@ -20,7 +20,7 @@ import { describeTool } from './state.js';
 import { LocalSessions } from './localsessions.js';
 import { WebSessions } from './websessions.js';
 import { SatelliteHub, SatelliteLink } from './satellite.js';
-import { Auth } from './auth.js';
+import { Auth, markRunning, clearRunning } from './auth.js';
 
 const usage = new UsageTracker();
 const store = new SessionStore(usage);
@@ -171,10 +171,10 @@ function snapshot() {
 const LOCAL = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 // Hooks e statusLine: só do próprio PC. Um pedido que passou por proxy (cabeçalhos X-Forwarded-*)
 // também é recusado, mesmo chegando de 127.0.0.1. No modo servidor essas rotas nem existem.
+const fromThisPc = (req) => LOCAL.has(req.socket.remoteAddress) && !(req.headers['x-forwarded-for'] || req.headers.forwarded || req.headers['x-real-ip']);
 const localOnly = (req, res, next) => {
   if (cfg.SERVER) return res.status(404).json({ error: 'não existe no modo servidor' });
-  const proxied = req.headers['x-forwarded-for'] || req.headers.forwarded || req.headers['x-real-ip'];
-  return LOCAL.has(req.socket.remoteAddress) && !proxied ? next() : res.status(403).json({ error: 'permitido apenas a partir do próprio PC' });
+  return fromThisPc(req) ? next() : res.status(403).json({ error: 'permitido apenas a partir do próprio PC' });
 };
 
 // mesmo site? (impede que outra página use o navegador logado para aprovar ou mudar algo)
@@ -231,7 +231,8 @@ app.get('/api/health', (req, res) => res.json({ ok: true }));
 // ---- login
 app.get('/api/me', (req, res) => {
   const a = who(req);
-  res.json({ login: auth.enabled, user: a ? a.user : null, mode: cfg.MODE });
+  // o PID só para o próprio PC: o npm run user confere se está falando com o ClawdDesk desta pasta
+  res.json({ login: auth.enabled, user: a ? a.user : null, mode: cfg.MODE, ...(fromThisPc(req) && { pid: process.pid }) });
 });
 app.post('/api/login', express.json({ limit: '4kb' }), async (req, res) => {
   if (!auth.enabled) return res.status(404).json({ ok: false, error: 'o login não está ligado' });
@@ -634,6 +635,7 @@ function serverBanner(b, c, d) {
 }
 
 server.listen(cfg.PORT, cfg.HOST, async () => {
+  markRunning(cfg.PORT, cfg.HOST);
   const lan = lanAddresses();
   const phoneUrl = lan[0] ? `http://${lan[0].address}:${cfg.PORT}` : null;
   const b = (s) => `\x1b[1m${s}\x1b[0m`;
@@ -714,3 +716,4 @@ const shutdown = () => {
 };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+process.on('exit', clearRunning);

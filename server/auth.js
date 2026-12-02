@@ -214,6 +214,34 @@ export class Auth {
   }
 }
 
+// ---------------------------------------------------------------- qual ClawdDesk usa esta pasta?
+// Quem está rodando anota PID e porta em data/instance.json. Assim o npm run user pergunta ao
+// ClawdDesk certo (pode haver outro em outra porta, com outra pasta de dados).
+const INSTANCE_FILE = path.join(cfg.DATA_DIR, 'instance.json');
+export function markRunning(port, host) {
+  try {
+    fs.mkdirSync(cfg.DATA_DIR, { recursive: true });
+    fs.writeFileSync(INSTANCE_FILE, JSON.stringify({ pid: process.pid, port, host }) + '\n', { mode: 0o600 });
+  } catch {
+    /* sem disco: o npm run user só não vai saber se já vale */
+  }
+}
+export function clearRunning() {
+  try {
+    if (readRunning()?.pid === process.pid) fs.unlinkSync(INSTANCE_FILE);
+  } catch {
+    /* já não existe */
+  }
+}
+export function readRunning() {
+  try {
+    const d = JSON.parse(fs.readFileSync(INSTANCE_FILE, 'utf8'));
+    return Number.isInteger(d.pid) && Number.isInteger(d.port) ? d : null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseCookies(header) {
   const out = {};
   for (const part of String(header || '').split(';')) {
