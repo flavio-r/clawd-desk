@@ -318,14 +318,31 @@ body[data-mood='offline'] .ring-spin, body[data-mood='offline'] .ring-spin2 { an
 .core-info { width: 100%; text-align: center; min-width: 0; }
 .core-project {
   font-family: var(--mono);
-  font-size: max(10px, calc(var(--u) * 2.6));
-  letter-spacing: 0.12em;
-  color: var(--dim);
-  text-transform: uppercase;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* o projeto é o destaque; o computador de origem vem pequeno e apagado */
+.cp-name { font-size: max(12px, calc(var(--u) * 3.3)); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--title); }
+.cp-origin { margin-left: 0.9em; font-size: max(9px, calc(var(--u) * 2)); letter-spacing: 0.02em; color: var(--muted); }
+.cp-origin:empty { display: none; }
+/* modelo e custo (US$ e R$) da sessão em destaque */
+.core-spend { margin-top: calc(var(--u) * 0.8); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.core-spend[hidden] { display: none; }
+.cs-model {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 0.9em;
+  padding: 0.05em 0.55em;
+  border: 1px solid currentColor;
+  font-size: max(10px, calc(var(--u) * 2.4));
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--violet-1);
+}
+.cs-cost { vertical-align: middle; font-size: max(13px, calc(var(--u) * 3.3)); font-weight: 700; font-variant-numeric: tabular-nums; }
+.cs-cost .usd, .s-cost .usd { color: var(--fg); }
+.cs-cost .brl, .s-cost .brl { margin-left: 0.6em; color: var(--green); }
 .state-label {
   font-size: calc(var(--u) * 6.4);
   font-weight: 700;
@@ -436,7 +453,7 @@ body[data-state='offline'] .bigclock-box {
 .meter-value { font-size: calc(var(--u) * 5.2); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; min-width: 3.1em; text-align: right; }
 .unit { font-size: 0.5em; margin-left: 0.08em; color: var(--dim); }
 /* barra segmentada */
-.bar, .mr-bar, .s-ctx {
+.bar, .mr-bar {
   position: relative;
   overflow: hidden;
   background: var(--bar-bg);
@@ -444,7 +461,7 @@ body[data-state='offline'] .bigclock-box {
   mask: repeating-linear-gradient(90deg, #000 0 calc(var(--u) * 1.3), transparent calc(var(--u) * 1.3) calc(var(--u) * 1.75));
 }
 .bar { height: max(7px, calc(var(--u) * 2.4)); margin-top: calc(var(--u) * 0.7); }
-.fill, .mr-fill, .s-ctx i {
+.fill, .mr-fill {
   display: block;
   height: 100%;
   width: 0;
@@ -552,22 +569,10 @@ body[data-state='offline'] .bigclock-box {
   text-overflow: ellipsis;
 }
 .s-diff { color: var(--git); }
-/* de onde vem a sessão: outro PC, web (claude.ai/code) ou Controle Remoto */
-.s-origin {
-  flex: none;
-  align-self: center;
-  font-family: var(--mono);
-  font-size: max(8px, calc(var(--u) * 1.9));
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  padding: 0.1em 0.5em;
-  border-radius: 3px;
-  border: 1px solid currentColor;
-  color: var(--purple);
-  white-space: nowrap;
-}
-.s-origin[data-kind='web'] { color: var(--cyan-soft); }
-.s-origin[data-kind='remote'] { color: var(--amber); }
+/* de onde vem a sessão (outro PC, web ou Controle Remoto): discreto, no fim da linha de detalhes */
+.s-meta > .s-origin { margin-left: auto; padding-left: calc(var(--u) * 1.4); color: var(--muted); letter-spacing: 0.02em; }
+.s-origin[data-kind='web'] { color: color-mix(in srgb, var(--cyan-soft) 70%, transparent); }
+.s-origin[data-kind='remote'] { color: color-mix(in srgb, var(--amber) 70%, transparent); }
 .s-origin[data-online='0'] { opacity: 0.5; }
 /* rodapé "de onde vêm as sessões" */
 .sources {
@@ -639,7 +644,17 @@ body[data-state='offline'] .bigclock-box {
   color: var(--dim);
 }
 .s-meta > span { flex: none; }
-.s-ctx { flex: 0 0 calc(var(--u) * 12); height: max(4px, calc(var(--u) * 1.1)); }
+/* modelo e custo em destaque no começo da linha */
+.s-model { padding: 0 0.45em; border: 1px solid currentColor; font-weight: 700; letter-spacing: 0.04em; color: var(--violet-1); }
+.s-cost { font-weight: 700; font-variant-numeric: tabular-nums; }
+/* contexto: anelzinho que enche conforme a conversa cresce */
+.s-ring { display: inline-flex; align-items: center; gap: 0.35em; color: var(--cyan); }
+.s-ring svg { width: 1.3em; height: 1.3em; transform: rotate(-90deg); }
+.s-ring circle { fill: none; stroke-width: 3.2; }
+.s-ring .t { stroke: var(--track); }
+.s-ring .a { stroke: currentColor; stroke-linecap: round; transition: stroke-dasharray 0.6s; }
+.s-ring[data-level='1'] { color: var(--amber); }
+.s-ring[data-level='2'] { color: var(--coral); }
 .s-meta .s-sep { color: var(--sep); }
 .s-work { color: var(--cyan-soft); }
 
@@ -1255,7 +1270,6 @@ body[data-state='permission'] .flash-border { animation: flashBorder 1s ease-in-
 /* brilhos neon ficam borrados no fundo claro: troca por bordas limpas */
 :root[data-theme='light'] .fill,
 :root[data-theme='light'] .mr-fill,
-:root[data-theme='light'] .s-ctx i,
 :root[data-theme='light'] .s-card::before,
 :root[data-theme='light'] .tl-track i { box-shadow: none; }
 :root[data-theme='light'] .ring-arc { filter: none; }

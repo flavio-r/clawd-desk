@@ -28,12 +28,30 @@ const $ = (id) => document.getElementById(id);
 
 // De onde vem a sessão: sem "origin" = este PC; { kind: 'pc' (outro PC com ClawdDesk) |
 // 'web' (claude.ai/code) | 'remote' (outro PC com Controle Remoto), label }
-function originTag(x) {
+// computador de origem, discreto (o projeto é o destaque): "🖥 Notebook", "☁️ web", "📡 outro PC"
+function originLabel(x) {
   const o = x && x.origin;
   if (!o) return '';
-  if (o.kind === 'web') return '☁️ WEB';
-  if (o.kind === 'remote') return '📡 OUTRO PC';
-  return `🖥 ${String(o.label || 'PC').toUpperCase()}`;
+  if (o.kind === 'web') return '☁️ web';
+  if (o.kind === 'remote') return '📡 outro PC';
+  return `🖥 ${o.label || 'PC'}`;
+}
+// custo em destaque: dólar e reais em partes separadas
+function setMoney(box, usd) {
+  const ok = usd != null && isFinite(usd);
+  setText(box.querySelector('.usd'), ok ? fmtUsd(usd) : '');
+  setText(box.querySelector('.brl'), ok && fx ? fmtBrl(usd, fx.usdBrl) : '');
+  box.title = fxNote();
+}
+// anelzinho de contexto: até 50% ciano, até 80% âmbar, acima disso vermelho
+function setRing(box, context) {
+  const c = context && context.pct != null ? Math.max(0, Math.min(100, context.pct)) : null;
+  const arc = box.querySelector('.a');
+  const dash = `${c == null ? 0 : c.toFixed(1)} 100`;
+  if (arc.getAttribute('stroke-dasharray') !== dash) arc.setAttribute('stroke-dasharray', dash);
+  box.dataset.level = c == null ? '0' : c >= 80 ? '2' : c >= 50 ? '1' : '0';
+  setText(box.querySelector('.s-ctxv'), c == null ? 'ctx —' : `ctx ${fmtPct(c)}%`);
+  box.title = c == null ? 'Contexto: sem dados ainda' : `Contexto usado: ${fmtTokens(context.used)} de ${fmtTokens(context.size)} tokens`;
 }
 function originName(x) {
   const o = x && x.origin;
@@ -804,7 +822,13 @@ function renderCore(state, mood, p, s, t) {
   setText($('state-label'), label);
   setText($('state-detail'), detail);
   setText($('state-meta'), meta);
-  setText($('core-project'), p ? `${p.origin ? originTag(p) + ' · ' : ''}${p.project}${p.model ? ' · ' + p.model : ''}` : 'Claude Code');
+  setText($('cp-name'), p ? p.project : 'Claude Code');
+  setText($('cp-origin'), p ? originLabel(p) : '');
+  $('core-spend').hidden = !p;
+  if (p) {
+    setText($('cs-model'), p.model || 'Claude');
+    setMoney($('cs-cost'), p.cost);
+  }
   renderCoreTime(p);
   renderCoreGit(p);
   // o robô do núcleo veste a cor do projeto em destaque
@@ -815,7 +839,7 @@ function renderCore(state, mood, p, s, t) {
     mEl.style.setProperty('--rb-body', col.body);
     mEl.style.setProperty('--rb-shade', col.shade);
     mEl.style.setProperty('--rb-hi', col.hi);
-    $('core-project').style.color = col.body;
+    $('cp-name').style.color = col.body;
   }
 
   const d = new Date(t);
@@ -1217,12 +1241,15 @@ function renderSessions(s, p, t) {
       const card = document.createElement('article');
       card.className = 's-card';
       card.innerHTML =
-        '<div class="s-head"><span class="s-bot"></span><span class="s-title"><span class="s-origin" hidden></span><span class="s-name"></span><span class="s-git"></span></span>' +
+        '<div class="s-head"><span class="s-bot"></span><span class="s-title"><span class="s-name"></span><span class="s-git"></span></span>' +
         '<span class="s-badge"></span><span class="s-time"></span></div>' +
         '<div class="s-act"></div><div class="s-prompt"></div>' +
-        '<div class="s-meta"><span class="s-diff"></span><span class="s-sep s-diff-sep">│</span><span class="s-work"></span>' +
-        '<span class="s-sep">│</span><span class="s-ctx"><i></i></span><span class="s-ctxv"></span>' +
-        '<span class="s-sep">│</span><span class="s-cost"></span><span class="s-sep">│</span><span class="s-model"></span></div>';
+        // primeiro o que importa (modelo, custo, contexto); o computador de origem fica por último, discreto
+        '<div class="s-meta"><span class="s-model"></span><span class="s-cost"><b class="usd"></b><span class="brl"></span></span>' +
+        '<span class="s-ring"><svg viewBox="0 0 20 20" aria-hidden="true"><circle class="t" cx="10" cy="10" r="7"></circle>' +
+        '<circle class="a" cx="10" cy="10" r="7" pathLength="100" stroke-dasharray="0 100"></circle></svg><span class="s-ctxv"></span></span>' +
+        '<span class="s-sep">│</span><span class="s-work"></span><span class="s-sep s-diff-sep">│</span><span class="s-diff"></span>' +
+        '<span class="s-origin" hidden></span></div>';
       list.appendChild(card);
     }
   }
@@ -1234,7 +1261,7 @@ function renderSessions(s, p, t) {
     card.dataset.primary = p && x.id === p.id && n > 1 ? '1' : '0';
     setText(card.querySelector('.s-name'), x.name ? `${x.project} · ${x.name}` : x.project);
     const og = card.querySelector('.s-origin');
-    const tag = originTag(x);
+    const tag = originLabel(x);
     setText(og, tag);
     og.hidden = !tag;
     og.dataset.kind = x.origin ? x.origin.kind : '';
@@ -1263,13 +1290,8 @@ function renderSessions(s, p, t) {
     const wk = x.work && (x.work.project || x.work.session);
     const where = x.origin && x.origin.kind === 'web' ? '☁️ claude.ai/code' : x.origin && x.origin.kind === 'remote' ? '📡 Controle Remoto' : `${x.toolCount || 0} ferr.`;
     setText(card.querySelector('.s-work'), wk ? `⏱ ${fmtWork(wk.today)} hoje · ${fmtWork(wk.total)} total` : where);
-    const c = x.context && x.context.pct != null ? Math.max(0, Math.min(100, x.context.pct)) : null;
-    const bar = card.querySelector('.s-ctx i');
-    const bw = `${c == null ? 0 : c.toFixed(1)}%`;
-    if (bar.style.width !== bw) bar.style.width = bw;
-    setText(card.querySelector('.s-ctxv'), c == null ? 'ctx —' : `ctx ${fmtPct(c)}%`);
-    setText(card.querySelector('.s-cost'), x.cost != null ? money(x.cost) : '');
-    card.querySelector('.s-cost').title = fxNote();
+    setRing(card.querySelector('.s-ring'), x.context);
+    setMoney(card.querySelector('.s-cost'), x.cost);
   });
 }
 
