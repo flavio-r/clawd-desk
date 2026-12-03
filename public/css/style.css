@@ -1108,7 +1108,7 @@ body[data-state='permission'] .flash-border { animation: flashBorder 1s ease-in-
   .feed { grid-area: feed; }
   .ct-extra { display: inline; }
   .core-time { white-space: normal; }
-  .feed-list .f-item:nth-child(n + 7) { display: none; }
+  .feed-list .f-item:nth-child(n + 4) { display: none; } /* 3 últimas: sobra espaço para as sessões */
   .s-prompt { display: block; }
 }
 
@@ -1214,6 +1214,50 @@ body[data-state='permission'] .flash-border { animation: flashBorder 1s ease-in-
   }
   .tl-rows .tl-row:nth-child(n + 5) { display: grid; }
   .tl-rows .tl-row:nth-child(n + 7) { display: none; }
+}
+
+/* celular em pé: os limites ficam resumidos embaixo do robô e o painel // LIMITES sai, abrindo
+   espaço para as sessões. Com aviso sobre os limites (login vencido etc.), volta o painel completo. */
+.mini-limits { display: none; }
+.mini-limits.flash { animation: meterFlash 1s ease-in-out 6; }
+@media (orientation: portrait) and (max-width: 699px) {
+  body:not([data-limits-hint='1']) .grid {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'core' 'sessions' 'timeline';
+  }
+  body:not([data-limits-hint='1']) .limits { display: none; }
+  body:not([data-limits-hint='1']) .core { grid-template-areas: 'visual info' 'mini info' 'feed feed'; }
+  body:not([data-limits-hint='1']) .core-visual { align-self: end; }
+  body:not([data-limits-hint='1']) .mini-limits {
+    grid-area: mini;
+    align-self: start;
+    width: calc(var(--u) * 38);
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--u) * 0.7);
+    margin-top: calc(var(--u) * 1.4); /* respiro abaixo do "CTX" do anel */
+    border-radius: calc(var(--u) * 1);
+  }
+  .ml-rows { display: flex; flex-direction: column; gap: calc(var(--u) * 0.7); }
+  .ml-row { grid-template-columns: calc(var(--u) * 11.5) minmax(0, 1fr) auto; gap: calc(var(--u) * 1.2); }
+  .ml-row .mr-label { font-size: max(9px, calc(var(--u) * 2.1)); letter-spacing: 0.08em; }
+  .ml-row .mr-val { font-size: max(11px, calc(var(--u) * 2.9)); min-width: 2.6em; }
+  .ml-reset, .ml-pace {
+    font-family: var(--mono);
+    font-size: max(9px, calc(var(--u) * 2));
+    line-height: 1.35;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    font-variant-numeric: tabular-nums;
+  }
+  .ml-reset { color: var(--dim); }
+  .ml-reset:empty, .ml-pace[hidden] { display: none; }
+  .ml-pace { font-weight: 700; color: var(--green); }
+  .ml-pace::before { content: '▸ '; }
+  .ml-pace[data-level='1'] { color: var(--amber); }
+  .ml-pace[data-level='2'] { color: var(--red); animation: blink 1.6s ease-in-out infinite; }
 }
 
 /* ================================================================ tema claro */

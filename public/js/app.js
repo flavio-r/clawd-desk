@@ -433,11 +433,12 @@ function dropNotices(pred) {
 }
 
 function flashMeter(id) {
-  const el = $(id);
-  el.classList.remove('flash');
-  void el.offsetWidth; // reinicia a animação
-  el.classList.add('flash');
-  setTimeout(() => el.classList.remove('flash'), 6000);
+  for (const el of [$(id), $('mini-limits')]) {
+    el.classList.remove('flash');
+    void el.offsetWidth; // reinicia a animação
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 6000);
+  }
 }
 
 // ---------------------------------------------------------------- render
@@ -1020,6 +1021,7 @@ function renderLimits(u, t) {
   if (!u) {
     setMeter('m-5h', null, 'aguardando…');
     setMeter('m-7d', null, 'aguardando…');
+    renderMiniLimits(null, t);
     return;
   }
   const tot = u.totals || {};
@@ -1062,6 +1064,7 @@ function renderLimits(u, t) {
   else if (w.extrapolated) note = '≈ ESTIMADO';
   else if (w.updatedAt) note = `OFICIAL · ${fmtDuration(Date.now() - w.updatedAt)}`;
   setText($('limits-note'), note);
+  renderMiniLimits(u, t, pace, note.startsWith('OFICIAL') ? '' : note);
   renderLimitsHint(src !== 'estimativa' ? null : serverMode() ? (u.oauth === 'servidor' ? serverLimitsHint() : 'servidor-est') : u.oauth);
 }
 
@@ -1087,9 +1090,59 @@ function renderLimitsHint(status) {
   const el = $('limits-hint');
   const html = status ? LIMITS_HINTS[status] || (String(status).startsWith('http-') ? LIMITS_HINTS.erro : '') : '';
   el.hidden = !html;
+  document.body.dataset.limitsHint = html ? '1' : '0'; // com aviso, o celular em pé mostra o painel completo
   if (el.dataset.html !== html) {
     el.dataset.html = html;
     el.innerHTML = html; // texto fixo daqui de cima (nada vindo do servidor)
+  }
+}
+
+// Resumo dos limites embaixo do robô (celular em pé): uma barrinha por limite, quando reinicia e o ritmo.
+function renderMiniLimits(u, t, pace, note) {
+  const f = (u && u.fiveHour) || {};
+  const w = (u && u.sevenDay) || {};
+  const rows = [];
+  if (u && !f.none) rows.push({ name: '5H', pct: f.pct });
+  rows.push({ name: 'SEMANA', pct: u ? w.pct : null });
+  for (const m of (u && u.models) || []) rows.push({ name: m.name, pct: m.pct });
+
+  const box = $('ml-rows');
+  const sig = rows.map((r) => r.name).join('|');
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig;
+    box.textContent = '';
+    for (let i = 0; i < rows.length; i++) {
+      const row = document.createElement('div');
+      row.className = 'model-row ml-row';
+      row.innerHTML = '<span class="mr-label"></span><div class="mr-bar"><div class="mr-fill"></div></div><span class="mr-val"></span>';
+      box.appendChild(row);
+    }
+  }
+  rows.forEach((r, i) => {
+    const row = box.children[i];
+    const known = r.pct != null && isFinite(r.pct);
+    setText(row.querySelector('.mr-label'), r.name);
+    setText(row.querySelector('.mr-val'), known ? `${fmtPct(r.pct)}%` : '—');
+    const fw = `${known ? Math.max(0, Math.min(100, r.pct)).toFixed(1) : 0}%`;
+    const fill = row.querySelector('.mr-fill');
+    if (fill.style.width !== fw) fill.style.width = fw;
+    row.dataset.level = String(tier(r.pct));
+  });
+
+  const when = [];
+  if (u && !f.none && f.resetsAt && !f.reset) when.push(`5h ↻ ${fmtDuration(f.resetsAt - t)}`);
+  if (w.reset) when.push('semana reiniciada');
+  else if (w.resetsAt) when.push(`↻ ${fmtWhen(w.resetsAt)} · ${fmtDuration(w.resetsAt - t)}`);
+  if (!u) when.push('aguardando…');
+  if (note) when.push(note.toLowerCase());
+  setText($('ml-reset'), when.join(' · '));
+
+  const el = $('ml-pace');
+  el.hidden = !pace;
+  if (pace) {
+    setText(el, pace.short);
+    el.dataset.level = String(pace.level);
+    el.title = pace.text;
   }
 }
 
@@ -1149,7 +1202,7 @@ function weeklyPace(w, models, t) {
   const frac = (t - start) / WEEK_MS;
   if (frac <= 0 || frac > 1) return null;
   const day = resetDayName(w.resetsAt, t);
-  if (frac < 0.04) return { level: 0, text: `Semana começando: ${fmtPct(w.pct)}% do limite semanal usado.` };
+  if (frac < 0.04) return { level: 0, text: `Semana começando: ${fmtPct(w.pct)}% do limite semanal usado.`, short: 'semana começando' };
   let earliest = runOutAt(w.pct, w.resetsAt, t);
   let who = null;
   for (const m of models) {
@@ -1160,14 +1213,18 @@ function weeklyPace(w, models, t) {
     }
   }
   if (earliest) {
-    return { level: 2, text: `Acima do ritmo: ${who ? `o limite do ${who}` : 'o limite semanal'} pode acabar ${fmtWhen(earliest)}.` };
+    return {
+      level: 2,
+      text: `Acima do ritmo: ${who ? `o limite do ${who}` : 'o limite semanal'} pode acabar ${fmtWhen(earliest)}.`,
+      short: `${who || 'semana'} acaba ${fmtWhen(earliest)}`,
+    };
   }
   // mesmo critério do app do Claude: quem chega ao reset sem estourar está "no ritmo certo";
   // "apertado" só quando a projeção fica perto de 100%
   const projected = w.pct / frac;
-  if (projected > 95) return { level: 1, text: `Ritmo apertado: deve chegar a ~${Math.round(projected)}% no reset ${day}.` };
-  if (projected >= 70) return { level: 0, text: `No ritmo certo: deve chegar a ~${Math.round(projected)}% no reset ${day}.` };
-  return { level: 0, text: `No ritmo certo. Você deve chegar ao reset ${day} com folga.` };
+  if (projected > 95) return { level: 1, text: `Ritmo apertado: deve chegar a ~${Math.round(projected)}% no reset ${day}.`, short: `apertado · ~${Math.round(projected)}% no reset` };
+  if (projected >= 70) return { level: 0, text: `No ritmo certo: deve chegar a ~${Math.round(projected)}% no reset ${day}.`, short: `no ritmo · ~${Math.round(projected)}% no reset` };
+  return { level: 0, text: `No ritmo certo. Você deve chegar ao reset ${day} com folga.`, short: 'no ritmo · com folga' };
 }
 
 // ---- cartões de sessão
