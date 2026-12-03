@@ -1044,7 +1044,7 @@ function renderLimits(u, t) {
 // Quando os limites vêm só dos logs deste computador, diz por quê e como ver a conta toda.
 const LIMITS_HINTS = {
   'sem-credenciais': 'Só o uso deste PC. Para ver a conta toda (outros PCs, app e web), rode no terminal do PC: <code>claude auth login</code>',
-  'token-expirado': 'Só o uso deste PC: o login do Claude Code no terminal expirou. Abra <code>claude</code> no terminal do PC para renovar.',
+  'token-expirado': 'Só o uso deste PC: o login do Claude Code no terminal expirou e não deu para renovar. Rode no terminal do PC: <code>claude auth login</code>',
   'nao-autorizado': 'Só o uso deste PC: o login salvo foi recusado. Rode no terminal do PC: <code>claude auth login</code>',
   disabled: 'Só o uso deste PC: a consulta à conta está desligada (CLAWDDESK_OAUTH=0).',
   limitado: 'Só o uso deste PC por enquanto: a API de uso pediu uma pausa.',
@@ -1138,8 +1138,11 @@ function weeklyPace(w, models, t) {
   if (earliest) {
     return { level: 2, text: `Acima do ritmo: ${who ? `o limite do ${who}` : 'o limite semanal'} pode acabar ${fmtWhen(earliest)}.` };
   }
+  // mesmo critério do app do Claude: quem chega ao reset sem estourar está "no ritmo certo";
+  // "apertado" só quando a projeção fica perto de 100%
   const projected = w.pct / frac;
-  if (projected > 85) return { level: 1, text: `Ritmo apertado: deve chegar a ~${Math.round(projected)}% no reset ${day}.` };
+  if (projected > 95) return { level: 1, text: `Ritmo apertado: deve chegar a ~${Math.round(projected)}% no reset ${day}.` };
+  if (projected >= 70) return { level: 0, text: `No ritmo certo: deve chegar a ~${Math.round(projected)}% no reset ${day}.` };
   return { level: 0, text: `No ritmo certo. Você deve chegar ao reset ${day} com folga.` };
 }
 

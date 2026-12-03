@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import * as cfg from './config.js';
@@ -22,6 +23,33 @@ const PR_LINK = Buffer.from('{"type":"pr-link"');
 const BRIDGE = Buffer.from('{"type":"bridge-session"'); // sessão deste PC que também aparece no claude.ai
 const KEEP_INTERVALS_MS = 2 * DAY;
 const MAX_TURN_MS = 4 * HOUR; // um turno "esquecido" aberto não infla o total
+
+// Onde está o executável do Claude Code (terminal)? PATH primeiro, depois os lugares de instalação comuns.
+function findClaude() {
+  if (cfg.CLAUDE_BIN) return fs.existsSync(cfg.CLAUDE_BIN) ? cfg.CLAUDE_BIN : null;
+  const names = process.platform === 'win32' ? ['claude.exe', 'claude.cmd'] : ['claude'];
+  const home = os.homedir();
+  const dirs = [
+    ...String(process.env.PATH || '').split(path.delimiter),
+    path.join(home, '.local', 'bin'),
+    path.join(home, '.claude', 'local'),
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+  ];
+  for (const d of dirs) {
+    if (!d) continue;
+    for (const n of names) {
+      const f = path.join(d, n);
+      try {
+        fs.accessSync(f, fs.constants.X_OK);
+        return f;
+      } catch {
+        /* não está aqui */
+      }
+    }
+  }
+  return null;
+}
 
 // dia local "AAAA-MM-DD" (os totais de "hoje" seguem o relógio do PC)
 function dayKey(ts) {
@@ -135,10 +163,49 @@ export class UsageTracker extends EventEmitter {
     try {
       const o = JSON.parse(raw).claudeAiOauth;
       if (!o || !o.accessToken) return null;
-      if (o.subscriptionType) this.plan = o.subscriptionType;
+      // mesmo nome que o Claude Code mostra: a faixa "max_20x" é o plano Ultra
+      if (o.subscriptionType) this.plan = /max_20x/.test(String(o.rateLimitTier || '')) ? 'ultra' : o.subscriptionType;
       return { accessToken: o.accessToken, expiresAt: Number(o.expiresAt) || 0 };
     } catch {
       return null;
+    }
+  }
+
+  // Pede ao próprio Claude Code para renovar o login dele. "claude -p /usage" roda local (0 turnos,
+  // 0 tokens) e, para consultar o uso, o claude renova o token vencido do jeito dele. Roda numa pasta
+  // vazia, sem salvar sessão e sem as configurações do usuário (os hooks do ClawdDesk não disparam).
+  // No máximo uma vez a cada 10 min: se o login da conta acabou, só o "claude auth login" resolve.
+  async cliRefresh() {
+    if (!cfg.CLI_REFRESH || Date.now() - (this.cliAt || 0) < 10 * MIN) return false;
+    this.cliAt = Date.now();
+    const bin = findClaude();
+    if (!bin) return false;
+    let dir = null;
+    try {
+      dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'clawddesk-'));
+      const env = { ...process.env };
+      for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_')) delete env[k];
+      const ok = await new Promise((resolve) => {
+        execFile(
+          bin,
+          ['-p', '/usage', '--output-format', 'json', '--no-session-persistence', '--setting-sources', 'project'],
+          { cwd: dir, env, timeout: 60e3, maxBuffer: 1 << 20, shell: bin.endsWith('.cmd') },
+          (err, stdout) => {
+            try {
+              const j = JSON.parse(String(stdout));
+              resolve(!err && j.subtype === 'success' && !j.is_error);
+            } catch {
+              resolve(false);
+            }
+          }
+        );
+      });
+      if (ok) this.emit('cli-refresh');
+      return ok;
+    } catch {
+      return false;
+    } finally {
+      if (dir) fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
     }
   }
 
@@ -158,6 +225,11 @@ export class UsageTracker extends EventEmitter {
         o.status = 'sem-credenciais';
         o.nextAt = now + MIN; // tenta de novo logo: o usuário pode estar fazendo /login agora
         return;
+      }
+      if (o.tokenExp && o.tokenExp < now + 30e3 && (await this.cliRefresh())) {
+        const cred = await this.readCredentials();
+        o.token = cred ? cred.accessToken : null;
+        o.tokenExp = cred ? cred.expiresAt : 0;
       }
       if (o.tokenExp && o.tokenExp < now + 30e3) {
         // Nunca renovamos o token por conta própria (isso poderia deslogar o Claude Code).

@@ -556,11 +556,16 @@ Opções do `setup-hooks`: `--dry-run`, `--minimal` (só os 5 eventos básicos),
 
 **Sobre o token OAuth:** é lido do Keychain do macOS (`Claude Code-credentials`) ou de
 `~/.claude/.credentials.json`, usado **só** para consultar `api.anthropic.com` e **nunca** enviado ao
-celular nem renovado pelo ClawdDesk. Se ele não existir (o Claude Code do terminal não está logado,
-como acontece quando se usa só o app desktop) ou vencer (o Claude Code renova ao ser aberto no
-terminal), as barras seguem por estimativa **só com o uso deste computador**: a tela mostra
-"SÓ ESTE PC" e explica como resolver (`claude auth login`). O endpoint de uso não é documentado
-oficialmente e pode mudar.
+celular. O ClawdDesk não mexe no token. Esse acesso vence a cada poucas horas, e só o Claude Code
+do terminal o renova (o app desktop não). Por isso, quando ele vence, o ClawdDesk roda
+`claude -p /usage`, que é um comando local: não chama o modelo nem gasta limite. Para mostrar o uso,
+o próprio Claude Code renova o acesso, e o ClawdDesk volta a ler o número oficial. Isso roda numa
+pasta temporária, sem salvar sessão e sem os hooks do ClawdDesk, no máximo uma vez a cada 10 min
+(`CLAWDDESK_CLI_REFRESH=0` desliga).
+Se não houver login no Claude Code do terminal (ou o login da conta tiver acabado, o que acontece a
+cada algumas semanas), as barras seguem por estimativa **só com o uso deste computador**: a tela
+mostra "SÓ ESTE PC" e explica como resolver (`claude auth login`). O endpoint de uso não é
+documentado oficialmente e pode mudar.
 Para desligar essa consulta: `CLAWDDESK_OAUTH=0 npm start`.
 
 ---
@@ -580,6 +585,8 @@ Variáveis de ambiente (ex.: `CLAWDDESK_PORT=3457 npm start`):
 | `CLAWDDESK_HOST` | `0.0.0.0` | Interface em que o servidor escuta |
 | `CLAWDDESK_OAUTH` | `1` | `0` desliga a consulta à API de uso do Claude.ai |
 | `CLAWDDESK_OAUTH_POLL_S` | `120` | Intervalo da consulta de uso (mín. 60 s) |
+| `CLAWDDESK_CLI_REFRESH` | `1` | `0` não pede ao `claude` para renovar o login vencido (`claude -p /usage`) |
+| `CLAWDDESK_CLAUDE_BIN` | procura no PATH | Caminho do executável `claude`, se ele não estiver no PATH |
 | `CLAWDDESK_USD_BRL` | cotação do dia | Fixa a cotação do dólar usada para mostrar custos em reais |
 | `CLAWDDESK_EST_5H_USD` / `CLAWDDESK_EST_7D_USD` | — | Limites (em USD equivalentes) para a estimativa, em vez da calibração automática |
 | `CLAWDDESK_CONTEXT_WINDOW` | auto | Força o tamanho da janela de contexto (tokens) |
@@ -649,7 +656,8 @@ Depois, apague a pasta do projeto. Seu `settings.json` volta ao que era (com bac
   claude auth login
   ```
   Em até 1 minuto, os limites passam a ser os oficiais da conta (outros computadores, app e web).
-  Se o login expirar depois, basta abrir `claude` no terminal uma vez.
+  Depois disso, o ClawdDesk renova o acesso sozinho pelo `claude`. Só o login da conta, que dura
+  algumas semanas, precisa ser refeito com `claude auth login` quando acabar.
 - **As sessões da web não aparecem:** elas usam o mesmo login dos limites (`claude auth login`, veja o
   item acima). Só aparecem as que tiveram atividade nas últimas 12 horas, ou que estão trabalhando ou
   esperando você (mude com `CLAWDDESK_WEB_RECENT_H=48 npm start`).

@@ -43,6 +43,12 @@ export const SETTINGS_FILE = path.join(CLAUDE_DIR, 'settings.json');
 // a não ser para api.anthropic.com. Desative com CLAWDDESK_OAUTH=0.
 export const OAUTH_ENABLED = process.env.CLAWDDESK_OAUTH !== '0' && !SERVER;
 export const OAUTH_POLL_MS = Math.max(60, num(process.env.CLAWDDESK_OAUTH_POLL_S, 120)) * 1000;
+// Quando o login salvo vence (quem usa o Claude Code pelo app desktop não renova o do terminal),
+// o ClawdDesk pede ao próprio Claude Code para renová-lo: roda "claude -p /usage", que é local
+// (não chama o modelo, não gasta limite). O ClawdDesk nunca mexe no token. Desative com
+// CLAWDDESK_CLI_REFRESH=0; CLAWDDESK_CLAUDE_BIN aponta o executável se ele não estiver no PATH.
+export const CLI_REFRESH = process.env.CLAWDDESK_CLI_REFRESH !== '0' && OAUTH_ENABLED;
+export const CLAUDE_BIN = process.env.CLAWDDESK_CLAUDE_BIN || '';
 
 // Fallback por estimativa (só quando não há dados oficiais): limites em USD equivalentes.
 // Ex.: CLAWDDESK_EST_5H_USD=35 CLAWDDESK_EST_7D_USD=400

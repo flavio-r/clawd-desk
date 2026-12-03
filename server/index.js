@@ -589,13 +589,16 @@ usage.on('oauth', (status) => {
   const msg = {
     ok: '🔑 Uso da conta conectado: limites oficiais (todos os seus PCs, app e web)',
     'sem-credenciais': `${y('⚠')}  O Claude Code do terminal não está logado → limites estimados só com este PC. Para ver a conta toda, rode: claude auth login`,
-    'token-expirado': `${y('⚠')}  O login do Claude Code no terminal expirou → limites estimados só com este PC. Abra "claude" no terminal para renovar`,
+    'token-expirado': `${y('⚠')}  O login do Claude Code no terminal expirou e o claude não conseguiu renovar → limites estimados só com este PC. Rode: claude auth login`,
     'nao-autorizado': `${y('⚠')}  A Anthropic recusou o login salvo → limites estimados só com este PC. Rode de novo: claude auth login`,
     limitado: '⏳ API de uso pediu uma pausa; tento de novo em alguns minutos',
   }[status];
   if (msg) console.log(`  [${new Date().toLocaleTimeString('pt-BR')}] ${msg}`);
   else if (status === 'erro' || String(status).startsWith('http-'))
     console.log(`  [${new Date().toLocaleTimeString('pt-BR')}] ${y('⚠')}  Sem resposta da API de uso (${status}); tento de novo em 5 min`);
+});
+usage.on('cli-refresh', () => {
+  if (!cfg.QUIET) console.log(`  [${new Date().toLocaleTimeString('pt-BR')}] 🔑 Login do Claude Code renovado pelo próprio claude (/usage, sem gastar limite)`);
 });
 sim.on('change', broadcast);
 setInterval(broadcast, 30e3).unref(); // mantém relógios sincronizados
