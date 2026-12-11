@@ -553,6 +553,7 @@ body[data-state='offline'] .bigclock-box {
 .s-card[data-state='thinking'] { --sc: var(--cyan); }
 .s-card[data-state='permission'] { --sc: var(--amber); border-color: rgba(251, 191, 36, 0.45); animation: cardAlert 1s ease-in-out infinite; }
 .s-card[data-state='done'] { --sc: var(--green); }
+.s-card[data-asking='1'] { --sc: var(--violet-3); border-color: rgba(192, 132, 252, 0.45); }
 .s-card[data-primary='1'] { border-color: var(--card-primary-line); background: var(--card-primary-bg); }
 .s-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: calc(var(--u) * 1.4); }
 .s-bot { display: inline-flex; width: max(14px, calc(var(--u) * 3.6)); }

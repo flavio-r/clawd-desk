@@ -286,11 +286,16 @@ function showToast(text) {
 
 // ---------------------------------------------------------------- alertas e avisos
 // Avisa de TODAS as sessões abertas, não só da que está em destaque:
-//  ✋ aguardando sua resposta (permissão/pergunta) · ✅ concluiu / pronta · ⚠️ parou com erro
+//  ✋ aguardando permissão · ❓ "aguardando você" (terminou com uma pergunta) · ✅ concluiu · ⚠️ parou com erro
+// Permissão e "aguardando você" tocam o alarme forte, ficam na tela até a resposta e lembram a cada minuto.
 function alertPermission() {
   sfx.play('permission');
   if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
 }
+
+// a sessão terminou a vez dela com uma pergunta e espera você ("AGUARDANDO VOCÊ" no cartão)
+const isAsking = (x) => !!x.question && (x.state === 'done' || x.state === 'idle') && !(x.lastDone && x.lastDone.error);
+const QUESTION_FRESH_MS = 120e3; // ao abrir a tela, pergunta mais velha que isso não dispara o alarme
 
 function handleAlerts(s) {
   const t = now();
@@ -304,13 +309,22 @@ function handleAlerts(s) {
         alerted.add(key);
         events.push({ type: 'permission', x, key });
       }
+    } else if (isAsking(x)) {
+      // chave pela pergunta (não pelo estado): passar de "concluído" para "aguardando" não repete o alarme
+      const at = x.question.at || x.since;
+      const qkey = `${x.id}:q:${at}`;
+      if (!alerted.has(qkey) && t - at < QUESTION_FRESH_MS) {
+        alerted.add(qkey);
+        events.push({ type: 'question', x, key: qkey });
+      }
+      if (alerted.has(qkey)) waiting.push(qkey); // pergunta antiga (de antes de abrir a tela) não gera lembrete
     } else if (x.state === 'done' && !alerted.has(key) && t - x.since < 15e3) {
       alerted.add(key);
-      events.push({ type: x.lastDone && x.lastDone.error ? 'error' : x.question ? 'question' : 'done', x, key });
+      events.push({ type: x.lastDone && x.lastDone.error ? 'error' : 'done', x, key });
     }
   }
   // um som por vez, pelo evento mais importante
-  if (events.some((e) => e.type === 'permission')) alertPermission();
+  if (events.some((e) => e.type === 'permission' || e.type === 'question')) alertPermission();
   else if (events.some((e) => e.type === 'error')) {
     sfx.play('warn80');
     if (navigator.vibrate) navigator.vibrate([300]);
@@ -320,7 +334,7 @@ function handleAlerts(s) {
   }
   for (const e of events) showNotice(e, t);
   // o aviso de "aguardando" some assim que a sessão é respondida
-  dropNotices((n) => n.type === 'permission' && !waiting.includes(n.key));
+  dropNotices((n) => (n.type === 'permission' || n.type === 'question') && !waiting.includes(n.key));
   // lembrete a cada 60 s (no máximo 3 vezes) enquanto alguma sessão estiver esperando
   const sig = waiting.join('|');
   if (sig !== reminder.key) {
@@ -352,7 +366,7 @@ function handleAlerts(s) {
 
 // ---- pilha de avisos na tela
 const notices = []; // { key, type, el, timer }
-const NOTICE_TTL = { done: 20e3, error: 30e3, question: 90e3 }; // "aguardando" fica até ser respondido
+const NOTICE_TTL = { done: 20e3, error: 30e3 }; // permissão e "aguardando você" ficam até serem respondidos (ou tocados)
 
 function noticeContent(e) {
   const x = e.x;
@@ -1315,6 +1329,7 @@ function renderSessions(s, p, t) {
     const card = list.children[i];
     const tx = sessionTexts(x, t);
     card.dataset.state = x.state;
+    card.dataset.asking = isAsking(x) ? '1' : '0';
     card.dataset.primary = p && x.id === p.id && n > 1 ? '1' : '0';
     setText(card.querySelector('.s-name'), x.name ? `${x.project} · ${x.name}` : x.project);
     const og = card.querySelector('.s-origin');
